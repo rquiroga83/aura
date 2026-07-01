@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Aura Memory (contiene datos sensibles)
+~/.aura/
+*.db
+*.sqlite3
+
+# Environment variables (contiene API keys)
+.env
+
+# Ollama models (muy grandes)
+*.gguf
+*.bin
+
+# Logs
+*.log
+
+# Claude Code (settings/locks locales, no relevantes para el repo)
+.claude/

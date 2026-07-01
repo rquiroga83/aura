@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "aura": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Aura Agent (Local + Cloud)",
+      "options": {
+        "baseURL": "http://localhost:8000/v1"
+      },
+      "models": {
+        "aura-agent": {
+          "name": "Aura Agent",
+          "description": "Agente con routing inteligente: Ollama (simple) → Claude/GPT (complejo)"
+        }
+      }
+    }
+  },
+  "instructions": [
+    ".opencode/memory.md"
+  ]
+}
