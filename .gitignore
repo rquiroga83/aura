@@ -54,3 +54,6 @@ Thumbs.db
 
 # Claude Code (settings/locks locales, no relevantes para el repo)
 .claude/
+
+# OpenCode (memoria/skills/agentes locales, no se versionan)
+.opencode/
