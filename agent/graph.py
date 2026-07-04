@@ -14,6 +14,7 @@ from agent.nodes import (
     route_by_complexity,
 )
 from memory.memory_manager import MemoryManager
+from agent.secret_redaction import redact_messages
 from config import config
 from logger import get_logger
 
@@ -297,6 +298,11 @@ def _call_cloud(messages: List[dict], tools: List[dict]) -> Dict[str, Any]:
     como string JSON (Ollama ya entrega arguments como dict) - hay que normalizar
     para que _dispatch_remember() y el armado de "passthrough" no dependan de qué
     backend respondió.
+
+    Único punto de entrada a la nube: acá (y no en resolve_turn()) se redactan
+    credenciales antes de armar el request, para que ningún call site (el flujo
+    principal ni el mini-loop de "remember") pueda mandar contenido sin pasar
+    por el filtro.
     """
     import openai
 
@@ -315,7 +321,7 @@ def _call_cloud(messages: List[dict], tools: List[dict]) -> Dict[str, Any]:
     client = openai.OpenAI(**client_kwargs)
     response = client.chat.completions.create(
         model=config.cloud.model,
-        messages=_normalize_tool_call_arguments(messages),
+        messages=_normalize_tool_call_arguments(redact_messages(messages)),
         tools=tools,
         max_tokens=config.cloud.max_tokens,
         temperature=config.cloud.temperature,

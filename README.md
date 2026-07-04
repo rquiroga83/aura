@@ -96,6 +96,12 @@ Si la llamada a la nube falla (key inválida, red, rate limit), cae a local auto
 
 **El tool `remember`** es interno al agente — se agrega a la lista de tools que ve el modelo (además de las de OpenCode), y si el modelo lo llama, Aura lo ejecuta localmente contra `MemoryManager` y sigue el turno con un resultado sintético ("Guardado."). OpenCode nunca ve esta tool call ni su resultado — es indistinguible de una respuesta normal desde afuera. El prompt del tool además empuja al modelo a guardar procedimientos reutilizables **de forma proactiva**, no solo cuando el usuario dice "recuerda esto".
 
+### Redacción de credenciales antes de mandar algo a la nube
+
+Cuando OpenCode ejecuta `read`/`bash`/`grep` sobre un archivo (`.env`, configs, etc.), el resultado queda en el historial de mensajes — y si ese turno (o uno posterior de la misma conversación) se clasifica como "compleja", ese historial completo viajaría tal cual al proveedor de nube. `agent/secret_redaction.py` escanea el contenido con patrones deterministas (no con el LLM — un modelo chico local es probabilístico, y acá una falla no es una respuesta rara, es una credencial real filtrada) antes de que `_call_cloud()` arme el request: llaves privadas, AWS keys, JWT, bearer tokens, connection strings y el patrón genérico `password/secret/token/key=valor`. Cada match se reemplaza por `[REDACTED:CATEGORÍA]`, conservando la estructura del archivo para que el modelo de nube siga pudiendo ayudar (ej. "tu `.env` tiene una API key hardcodeada") sin ver el valor real.
+
+Es un único choke point dentro de `_call_cloud()` (no en cada call site), así que tanto el flujo principal como el mini-loop de `remember` quedan cubiertos sin poder olvidarse. Nunca muta la lista de mensajes original — `_call_local()` y el historial que vuelve a OpenCode conservan el contenido real sin redactar, ya que quedarse en la máquina no necesita protección.
+
 ## Ventajas de esta arquitectura
 
 - **Privacidad y costo por defecto**: todo corre local (Ollama) salvo cuando el propio sistema decide, con datos medidos, que hace falta escalar a la nube — no es "todo a la nube" ni "todo local a ciegas".
@@ -105,6 +111,7 @@ Si la llamada a la nube falla (key inválida, red, rate limit), cae a local auto
 - **Memoria con el mecanismo correcto para cada necesidad**: no todo necesita ser "semántico" ni todo necesita ser "permanente". Los hechos explícitos (preferencias, procedimientos) se guardan para siempre porque el usuario decidió que valen la pena; el historial pasivo de conversación se resume por relevancia semántica y se descarta cuando envejece, porque es ruido de bajo valor por diseño.
 - **Sin dependencias pesadas**: `sqlite-vec` (163KB, sin dependencias) en vez de una base vectorial completa; embeddings vía la API que Ollama ya expone, sin levantar un servicio nuevo. El costo de VRAM/latencia de cada pieza se midió antes de adoptarla.
 - **Extensible sin reescribir**: agregar un `kind` nuevo al tool `remember`, un proveedor de nube nuevo, o un criterio de clasificación nuevo son cambios chicos y localizados — la arquitectura ya separa "qué hace el agente" de "cómo habla HTTP" y de "qué modelo resuelve esto".
+- **La seguridad no depende del criterio del LLM**: la redacción de credenciales antes de la nube es determinista (regex), no una instrucción que el modelo podría ignorar o ejecutar mal — el mismo principio que ya rige el routing y la clasificación (medir y fijar reglas, no confiar en que el modelo "se acuerde").
 
 ## Configuración
 
@@ -167,10 +174,11 @@ AURA_PORT=8000
 ```
 aura/
 ├── agent/
-│   ├── graph.py           # resolve_turn() (routing, memoria, tool "remember"), AuraAgent/LangGraph
-│   ├── nodes.py           # classify() + nodos del grafo (classifier, local, cloud, response)
-│   ├── state.py           # Estado del agente (AgentState, Classification)
-│   └── tools.py           # execute_bash, call_cloud_llm (usados por el camino sin-tools)
+│   ├── graph.py             # resolve_turn() (routing, memoria, tool "remember"), AuraAgent/LangGraph
+│   ├── nodes.py             # classify() + nodos del grafo (classifier, local, cloud, response)
+│   ├── state.py             # Estado del agente (AgentState, Classification)
+│   ├── secret_redaction.py  # Redacción determinista de credenciales antes de _call_cloud()
+│   └── tools.py             # execute_bash, call_cloud_llm (usados por el camino sin-tools)
 ├── api/
 │   ├── server.py          # Servidor principal (transporte HTTP puro)
 │   └── models.py          # Modelos Pydantic (schema OpenAI-compatible)
@@ -246,7 +254,8 @@ Resumen condensado de los problemas reales encontrados y cómo se resolvieron (c
 - **Routing por complejidad basado en medición, no en teoría.** El clasificador original distinguía "simple vs. difícil" en abstracto; se rediseñó para distinguir "el modelo local puede con esto de forma confiable" vs. no, con categorías derivadas de pruebas reales (pedidos compuestos, ambiguos, búsqueda de contenido).
 - **Memoria semántica.** El matching por palabras exactas no encontraba interacciones relacionadas con distinta conjugación/redacción. Se migró a embeddings (`nomic-embed-text` vía Ollama) + `sqlite-vec` para `interactions`/`learnings`, manteniendo `preferences`/`devices`/`procedures` en JSON simple (no se benefician de búsqueda vectorial).
 - **Deduplicación real.** El mismo hecho lógico terminaba guardado bajo keys distintas por naming inconsistente del modelo (`"papelera_yazi"` vs `"impres-than-2"`). Se agregó deduplicación por similitud de *contenido* (no de key) y una guarda contra hechos circulares.
+- **Redacción de credenciales antes de la nube.** Si OpenCode lee un archivo con secretos (`.env`, configs) y ese turno escala a la nube, el historial completo viajaría con las credenciales en texto plano. Se descartó que el propio LLM local decida qué tapar (mismo problema de fondo que el routing: un modelo chico es probabilístico, y acá una falla filtra una credencial real) a favor de regex deterministas en `agent/secret_redaction.py`, enganchadas en el único punto de entrada a la nube (`_call_cloud()`). Verificado en producción: Mimo recibió y diagnosticó correctamente un `.env` de prueba con un connection string y una API key, sin ver los valores reales en ningún momento.
 
 ---
 
-*Última actualización: 2026-07-01*
+*Última actualización: 2026-07-04*
